@@ -1,0 +1,278 @@
+// NeoShops + Economy System for KubeJS 7.x (Minecraft 1.21.1)
+// VERSION: 2.4.0 - FINAL CONSOLIDATED BUILD
+// Includes: Tax, Coords, Scoreboard, and All Commands
+
+
+
+
+
+
+console.info('╔══════════════════════════════════════════════════════════════════════════╗');
+console.info('║                                                                          ║');
+console.info('║  ███╗   ██╗███████╗ ██████╗ ███████╗██╗  ██╗ ██████╗ ██████╗ ███████╗    ║');
+console.info('║  ████╗  ██║██╔════╝██╔═══██╗██╔════╝██║  ██║██╔═══██╗██╔══██╗██╔════╝    ║');
+console.info('║  ██╔██╗ ██║█████╗  ██║   ██║███████╗███████║██║   ██║██████╔╝███████╗    ║');
+console.info('║  ██║╚██╗██║██╔══╝  ██║   ██║╚════██║██╔══██║██║   ██║██╔═══╝ ╚════██║    ║');
+console.info('║  ██║ ╚████║███████╗╚██████╔╝███████║██║  ██║╚██████╔╝██║     ███████║    ║');
+console.info('║  ╚═╝  ╚═══╝╚══════╝ ╚═════╝ ╚══════╝╚═╝  ╚═╝ ╚═════╝ ╚═╝     ╚══════╝    ║');
+console.info('║                                                                          ║');
+console.info('║        ███████╗ ██████╗ ██████╗ ███╗   ██╗ ██████╗ ███╗   ███╗██╗   ██╗  ║');
+console.info('║        ██╔════╝██╔════╝██╔═══██╗████╗  ██║██╔═══██╗████╗ ████║╚██╗ ██╔╝  ║');
+console.info('║        █████╗  ██║     ██║   ██║██╔██╗ ██║██║   ██║██╔████╔██║ ╚████╔╝   ║');
+console.info('║        ██╔══╝  ██║     ██║   ██║██║╚██╗██║██║   ██║██║╚██╔╝██║  ╚██╔╝    ║');
+console.info('║        ███████╗╚██████╗╚██████╔╝██║ ╚████║╚██████╔╝██║ ╚═╝ ██║   ██║     ║');
+console.info('║        ╚══════╝ ╚═════╝ ╚═════╝ ╚═╝  ╚═══╝ ╚═════╝ ╚═╝     ╚═╝   ╚═╝     ║');
+console.info('║                                                                          ║');
+console.info('╚══════════════════════════════════════════════════════════════════════════╝');
+console.info('Author:XxTheyLuvShyxX');
+console.info('git-hub link: https://github.com/shilojones33')
+
+// ==========================================================================
+// NEO-SHOPS v11.0: ATM10 / 1.21.1 TITAN "SILENT & FAST" EDITION
+// ==========================================================================
+
+var UUID = (typeof UUID !== 'undefined') ? UUID : Java.loadClass('java.util.UUID');
+var Direction = (typeof Direction !== 'undefined') ? Direction : Java.loadClass('net.minecraft.core.Direction');
+var BlockPos = (typeof BlockPos !== 'undefined') ? BlockPos : Java.loadClass('net.minecraft.core.BlockPos');
+
+var CONFIG = {
+    currency: '$',
+    startingBalance: 1000,
+    sellTax: 0.10,
+    prefix: "§6§l[NeoShops] §r",
+    debug: false // Silent mode enabled
+};
+
+var resetConfirmation = {};
+
+// --- ECONOMY ENGINE (FAST ACCESS) ---
+var Economy = {
+    getDb: function(server) {
+        if (!server.persistentData.contains('neoshops_balances')) {
+            server.persistentData.put('neoshops_balances', {});
+        }
+        return server.persistentData.get('neoshops_balances');
+    },
+    getBalance: function(server, uuid) {
+        var db = this.getDb(server);
+        var bal = db[uuid.toString()];
+        return (bal !== undefined && bal !== null && !isNaN(bal)) ? Number(bal) : CONFIG.startingBalance;
+    },
+    addBalance: function(server, uuid, amount) {
+        var db = this.getDb(server);
+        var current = this.getBalance(server, uuid);
+        var total = current + amount;
+        db[uuid.toString()] = total;
+        server.persistentData.put('neoshops_balances', db);
+        
+        var p = server.playerList.getPlayer(UUID.fromString(uuid.toString()));
+        if (p != null) {
+            server.runCommandSilent("scoreboard objectives add Balance dummy \"§6§lBalance\"");
+            server.runCommandSilent("scoreboard players set " + p.username + " Balance " + Math.floor(total));
+        }
+    }
+};
+
+// --- UTILITY ENGINE (1.21.1 COMPATIBLE) ---
+var NeoUtils = {
+    findChest: function(level, pos) {
+        var dirs = [Direction.DOWN, Direction.UP, Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST];
+        for (var i = 0; i < dirs.length; i++) {
+            var b = level.getBlock(pos.relative(dirs[i]));
+            if (b != null && b.inventory != null) return b;
+        }
+        return null;
+    },
+    parseBook: function(item) {
+        if (item == null || item.id !== 'minecraft:written_book') return null;
+        var type = null, itemID = null, price = NaN;
+        var clean = function(t) {
+            var s = String(t);
+            if (s.indexOf('{"text":') !== -1) {
+                try {
+                    var p = JSON.parse(s);
+                    if (p && p.text) return p.text.toLowerCase().trim();
+                } catch(e) {}
+            }
+            return s.toLowerCase().replace(/[^a-z0-9_:]/g, "").trim();
+        };
+        try {
+            var content = item.getComponents().get('minecraft:written_book_content');
+            if (content != null) {
+                var pages = content.pages();
+                var p1 = clean(pages.get(0).raw());
+                type = (p1.indexOf('buy') !== -1) ? 'BUY' : (p1.indexOf('sell') !== -1 ? 'SELL' : null);
+                itemID = clean(pages.get(1).raw());
+                price = parseInt(String(pages.get(2).raw()).replace(/\D/g, ''));
+            }
+        } catch (e) {}
+        return (type && itemID && !isNaN(price)) ? { type: type, item: itemID, price: price } : null;
+    }
+};
+
+// --- SIGN FORMATTER (LAG-FREE) ---
+var SignFormatter = {
+    update: function(server, block, data) {
+        var color = data.type === 'BUY' ? 'red' : 'green';
+        var item = data.item.split(':').pop().replace(/_/g, ' ').toUpperCase();
+        var cmd = "data merge block " + block.x + " " + block.y + " " + block.z + " {front_text:{color:\"" + color + "\",has_glow:1b,messages:['{\"text\":\"-- " + data.type + " --\"}','{\"text\":\"" + item + "\"}','{\"text\":\"" + CONFIG.currency + data.price + "\"}','{\"text\":\"----------\"}']}}";
+        server.runCommandSilent(cmd);
+    }
+};
+
+// --- INTERACTION EVENT ---
+BlockEvents.rightClicked(function(event) {
+    var block = event.block;
+    if (!block || block.id.indexOf('sign') === -1) return;
+    var db = event.server.persistentData.get('neoshops_data');
+    if (!db || !db[block.x + "_" + block.y + "_" + block.z]) return;
+
+    var shop = db[block.x + "_" + block.y + "_" + block.z];
+    event.cancel();
+    SignFormatter.update(event.server, block, shop);
+
+    var chest = NeoUtils.findChest(event.level, block.pos);
+    var player = event.player;
+    var price = Number(shop.price);
+
+    if (shop.type === 'BUY') {
+        if (Economy.getBalance(event.server, player.uuid) < price) {
+            player.tell(CONFIG.prefix + "§cInsufficient funds!");
+            return;
+        }
+        var item = shop.isAdmin ? Item.of(shop.item) : (chest ? chest.inventory.extract(shop.item, 1, false) : null);
+        if (!item || item.empty) {
+            player.tell(CONFIG.prefix + "§cOut of stock!");
+            return;
+        }
+        Economy.addBalance(event.server, player.uuid, -price);
+        if (!shop.isAdmin) Economy.addBalance(event.server, shop.owner, price);
+        player.give(item);
+    } else {
+        if (player.inventory.find(shop.item) === -1) {
+            player.tell(CONFIG.prefix + "§cYou don't have the item!");
+            return;
+        }
+        var payout = price * (1 - CONFIG.sellTax);
+        if (!shop.isAdmin && Economy.getBalance(event.server, shop.owner) < payout) {
+            player.tell(CONFIG.prefix + "§cOwner cannot afford this!");
+            return;
+        }
+        player.inventory.extract(shop.item, 1, false);
+        if (!shop.isAdmin && chest) chest.inventory.insert(shop.item, 1, false);
+        if (!shop.isAdmin) Economy.addBalance(event.server, shop.owner, -payout);
+        Economy.addBalance(event.server, player.uuid, payout);
+        player.tell(CONFIG.prefix + "§aSold!");
+    }
+});
+
+// --- COMMAND REGISTRY ---
+ServerEvents.commandRegistry(function(event) {
+    var Commands = event.commands;
+    var Arguments = event.arguments;
+
+    event.register(Commands.literal('bal').executes(function(ctx) {
+        var p = ctx.source.player;
+        p.tell(CONFIG.prefix + "§fBalance: §a$" + Economy.getBalance(ctx.source.server, p.uuid));
+        return 1;
+    }));
+
+    event.register(Commands.literal('pay').then(Commands.argument('target', Arguments.PLAYER.create(event)).then(Commands.argument('amount', Arguments.INTEGER.create(event)).executes(function(ctx) {
+        var srv = ctx.source.server;
+        var sender = ctx.source.player;
+        var target = Arguments.PLAYER.getResult(ctx, 'target');
+        var amt = Arguments.INTEGER.getResult(ctx, 'amount');
+        if (amt > 0 && Economy.getBalance(srv, sender.uuid) >= amt) {
+            Economy.addBalance(srv, sender.uuid, -amt);
+            Economy.addBalance(srv, target.uuid, amt);
+            sender.tell(CONFIG.prefix + "§aPaid $" + amt + " to " + target.username);
+            target.tell(CONFIG.prefix + "§aReceived $" + amt + " from " + sender.username);
+            return 1;
+        }
+        sender.tell(CONFIG.prefix + "§cPayment failed.");
+        return 0;
+    }))));
+
+    event.register(Commands.literal('richest').executes(function(ctx) {
+        var db = Economy.getDb(ctx.source.server);
+        ctx.source.player.tell("§6§l=== SERVER LEADERBOARD ===");
+        var board = [];
+        Object.keys(db).forEach(function(k) { board.push({n: k, b: db[k]}); });
+        board.sort(function(a,b){return b.b - a.b;}).slice(0,5).forEach(function(e, i){
+            ctx.source.player.tell("§e" + (i+1) + ". User: §a$" + e.b);
+        });
+        return 1;
+    }));
+
+    event.register(Commands.literal('shops').then(Commands.literal('info').executes(function(ctx) {
+        var db = ctx.source.server.persistentData.get('neoshops_data');
+        if (!db) { ctx.source.player.tell("§cNo shops."); return 0; }
+        ctx.source.player.tell("§6§l=== SHOP DIRECTORY ===");
+        Object.keys(db).forEach(function(k) {
+            var s = db[k];
+            ctx.source.player.tell("§eLoc: " + k.replace(/_/g,',') + " | §f" + s.item + " | §a$" + s.price);
+        });
+        return 1;
+    })));
+
+    event.register(Commands.literal('playershop').then(Commands.literal('create').executes(function(ctx) {
+        var p = ctx.source.player;
+        var ray = p.rayTrace(5);
+        if (ray.block && ray.block.id.indexOf('sign') !== -1) {
+            var chest = NeoUtils.findChest(ray.block.level, ray.block.pos);
+            if (chest) {
+                for (var i = 0; i < chest.inventory.slots; i++) {
+                    var config = NeoUtils.parseBook(chest.inventory.getStackInSlot(i));
+                    if (config) {
+                        var db = ctx.source.server.persistentData.get('neoshops_data') || {};
+                        var entry = { owner: p.uuid.toString(), type: config.type, item: config.item, price: config.price, isAdmin: false };
+                        db[ray.block.x + "_" + ray.block.y + "_" + ray.block.z] = entry;
+                        ctx.source.server.persistentData.put('neoshops_data', db);
+                        SignFormatter.update(ctx.source.server, ray.block, entry);
+                        p.tell(CONFIG.prefix + "§aShop created!");
+                        return 1;
+                    }
+                }
+            }
+        }
+        p.tell(CONFIG.prefix + "§cSetup failed. Check book/chest.");
+        return 0;
+    })));
+
+    event.register(Commands.literal('adminshop').requires(function(s){return s.hasPermission(2);}).then(Commands.literal('create').executes(function(ctx) {
+        var p = ctx.source.player;
+        var ray = p.rayTrace(5);
+        if (ray.block && ray.block.id.indexOf('sign') !== -1) {
+            var chest = NeoUtils.findChest(ray.block.level, ray.block.pos);
+            if (chest) {
+                for (var i = 0; i < chest.inventory.slots; i++) {
+                    var config = NeoUtils.parseBook(chest.inventory.getStackInSlot(i));
+                    if (config) {
+                        var db = ctx.source.server.persistentData.get('neoshops_data') || {};
+                        var entry = { owner: "SERVER", type: config.type, item: config.item, price: config.price, isAdmin: true };
+                        db[ray.block.x + "_" + ray.block.y + "_" + ray.block.z] = entry;
+                        ctx.source.server.persistentData.put('neoshops_data', db);
+                        SignFormatter.update(ctx.source.server, ray.block, entry);
+                        p.tell(CONFIG.prefix + "§dAdmin Shop created!");
+                        return 1;
+                    }
+                }
+            }
+        }
+        return 0;
+    })));
+
+    event.register(Commands.literal('neoshops').requires(function(s){return s.hasPermission(4);}).then(Commands.literal('reset_all_data').executes(function(ctx) {
+        var p = ctx.source.player;
+        var now = Date.now();
+        if (!resetConfirmation[p.uuid] || (now - resetConfirmation[p.uuid] > 30000)) {
+            resetConfirmation[p.uuid] = now;
+            p.tell("§cRun again in 30s to WIPE ALL DATA.");
+            return 1;
+        }
+        ctx.source.server.persistentData.put('neoshops_data', {});
+        ctx.source.server.persistentData.put('neoshops_balances', {});
+        p.tell(CONFIG.prefix + "§4WIPED.");
+        return 1;
+    })));
+});
